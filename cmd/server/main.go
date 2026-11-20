@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/json"
 	"errors"
@@ -9,8 +10,12 @@ import (
 	"math/big"
 	"net/http"
 	"net/url"
+	"os"
+	"os/signal"
 	"strings"
 	"sync"
+	"syscall"
+	"time"
 )
 
 var ErrNotFound = errors.New("not found")
@@ -170,6 +175,9 @@ func generateCode(n int) (string, error) {
 }
 
 func run() (err error) {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	path := "shortener.db"
 	store, err := NewSQLStore(path)
 	if err != nil {
@@ -195,8 +203,25 @@ func run() (err error) {
 	mux.HandleFunc("POST /shorten", s.handleShorten)
 	mux.HandleFunc("GET /{code}", s.handleRedirect)
 
+	srv := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
 	log.Println("Listening on :8080")
-	return http.ListenAndServe(":8080", mux)
+
+	errCh := make(chan error, 1)
+	go func() {
+		errCh <- srv.ListenAndServe()
+	}()
+
+	select {
+	case err := <-errCh:
+		return fmt.Errorf("serve: %w", err)
+	case <-ctx.Done():
+		shutdownCtx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+		defer cancel()
+		if serr := srv.Shutdown(shutdownCtx); serr != nil {
+			return fmt.Errorf("server shutdown: %w", serr)
+		}
+	}
+	return nil
 }
 
 func main() {
