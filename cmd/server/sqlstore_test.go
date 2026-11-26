@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"path/filepath"
 	"testing"
@@ -90,5 +91,40 @@ func TestSQLStoreBreak(t *testing.T) {
 	}
 	if errors.Is(err, ErrCodeExists) {
 		t.Errorf("get while closed: got %v, want %v", err, ErrCodeExists)
+	}
+}
+
+func TestSQLStoreGetCancelled(t *testing.T) {
+	store := newTestStore(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	code := "qWeR890"
+
+	_, err := store.Get(ctx, code)
+
+	if err == nil {
+		t.Errorf("get is cancelled: got nil, want an error")
+		return
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("get is cancelled: got %v, want %v", err, context.Canceled)
+	}
+}
+
+func TestSQLStoreSaveCancelled(t *testing.T) {
+	store := newTestStore(t)
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	code := "qWeR890"
+	longURL := "https://soundflare.com"
+
+	err := store.Save(ctx, code, longURL)
+
+	if err == nil {
+		t.Errorf("save is cancelled: got nil, want an error")
+		return
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("save is cancelled: got %v, want %v", err, context.Canceled)
 	}
 }
