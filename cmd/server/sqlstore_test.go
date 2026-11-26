@@ -3,7 +3,9 @@ package main
 import (
 	"context"
 	"errors"
+	"fmt"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -74,6 +76,9 @@ func TestSQLStoreGetMissing(t *testing.T) {
 func TestSQLStoreBreak(t *testing.T) {
 	store := newTestStore(t)
 	err := store.Close()
+	if err != nil {
+		t.Errorf("close store: %v", err)
+	}
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
 
@@ -81,16 +86,17 @@ func TestSQLStoreBreak(t *testing.T) {
 	if err == nil {
 		t.Errorf("save while closed: got nil, want an error")
 	}
-	if errors.Is(err, ErrNotFound) {
-		t.Errorf("save while closed: got %v, want %v", err, ErrNotFound)
+	if errors.Is(err, ErrCodeExists) {
+		t.Errorf("save while closed: got %v, must not be %v", err, ErrCodeExists)
 	}
 
 	_, err = store.Get(t.Context(), code)
 	if err == nil {
-		t.Errorf("save while closed: got nil, want an error")
+		t.Errorf("get while closed: got nil, want an error")
 	}
-	if errors.Is(err, ErrCodeExists) {
-		t.Errorf("get while closed: got %v, want %v", err, ErrCodeExists)
+
+	if errors.Is(err, ErrNotFound) {
+		t.Errorf("get while closed: got %v, must not be %v", err, ErrNotFound)
 	}
 }
 
@@ -126,5 +132,39 @@ func TestSQLStoreSaveCancelled(t *testing.T) {
 	}
 	if !errors.Is(err, context.Canceled) {
 		t.Errorf("save is cancelled: got %v, want %v", err, context.Canceled)
+	}
+}
+
+func TestSQLStoreConcurrency(t *testing.T) {
+	store := newTestStore(t)
+	wg := sync.WaitGroup{}
+	for i := range 30 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			code := fmt.Sprintf("code%d", i)
+			link := fmt.Sprintf("https://example.com/%d", i)
+			err := store.Save(t.Context(), code, link)
+
+			if err != nil {
+				t.Errorf("save code%d: %v", i, err)
+			}
+
+		}()
+	}
+
+	wg.Wait()
+
+	for i := range 30 {
+		link := fmt.Sprintf("https://example.com/%d", i)
+		got, err := store.Get(t.Context(), fmt.Sprintf("code%d", i))
+
+		if err != nil {
+			t.Fatalf("get code%d: %v", i, err)
+		}
+
+		if got != link {
+			t.Errorf("fetch url: got %v, want %v", got, link)
+		}
 	}
 }

@@ -41,7 +41,6 @@ type Store interface {
 
 // new pattern?? assert at compile time that *memoryStore satisfies Store
 var _ Store = (*memoryStore)(nil)
-var _ Store = (*sqlStore)(nil)
 
 func (m *memoryStore) Get(_ context.Context, code string) (string, error) {
 	m.mu.RLock()

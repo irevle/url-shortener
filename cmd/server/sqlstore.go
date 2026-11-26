@@ -53,7 +53,7 @@ func NewSQLStore(path string) (*sqlStore, error) {
 	if err != nil {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
-
+	pool.SetMaxOpenConns(1)
 	err = pool.Ping()
 	if err != nil {
 		pool.Close()
