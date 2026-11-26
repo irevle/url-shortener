@@ -16,8 +16,7 @@ type sqlStore struct {
 
 var _ Store = (*sqlStore)(nil)
 
-func (s *sqlStore) Get(code string) (string, error) {
-	ctx := context.Background()
+func (s *sqlStore) Get(ctx context.Context, code string) (string, error) {
 	var longURL string
 	err := s.pool.QueryRowContext(ctx, `SELECT long_url FROM urls WHERE code = ?`, code).Scan(&longURL)
 	if errors.Is(err, sql.ErrNoRows) {
@@ -29,8 +28,7 @@ func (s *sqlStore) Get(code string) (string, error) {
 	return longURL, nil
 }
 
-func (s *sqlStore) Save(code string, longURL string) error {
-	ctx := context.Background()
+func (s *sqlStore) Save(ctx context.Context, code string, longURL string) error {
 	_, err := s.pool.ExecContext(ctx, `INSERT INTO urls (code, long_url) VALUES (?, ?)`,
 		code,
 		longURL)

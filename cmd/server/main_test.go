@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -104,7 +105,7 @@ func TestHandleShorten(t *testing.T) {
 				t.Errorf("code length is %v, want 7", len(resp.Code))
 			}
 
-			gotURL, err := s.store.Get(resp.Code)
+			gotURL, err := s.store.Get(t.Context(), resp.Code)
 			if err != nil {
 				t.Fatalf("get stored url: %v", err)
 			}
@@ -138,7 +139,7 @@ func TestRedirect(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			s := &server{store: NewMemoryStore()}
-			storeErr := s.store.Save(code, longURL)
+			storeErr := s.store.Save(t.Context(), code, longURL)
 
 			if storeErr != nil {
 				t.Fatalf("failed saving item to store: %v", storeErr)
@@ -174,11 +175,11 @@ type fakeStore struct {
 
 var _ Store = (*fakeStore)(nil)
 
-func (f *fakeStore) Get(code string) (string, error) {
+func (f *fakeStore) Get(_ context.Context, code string) (string, error) {
 	return "", ErrNotFound
 }
 
-func (f *fakeStore) Save(code string, longURL string) error {
+func (f *fakeStore) Save(_ context.Context, code string, longURL string) error {
 	f.calls++
 	if f.calls <= f.collisions {
 		return ErrCodeExists

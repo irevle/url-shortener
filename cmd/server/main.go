@@ -35,15 +35,15 @@ type memoryStore struct {
 }
 
 type Store interface {
-	Get(code string) (string, error)
-	Save(code string, longURL string) error
+	Get(ctx context.Context, code string) (string, error)
+	Save(ctx context.Context, code string, longURL string) error
 }
 
 // new pattern?? assert at compile time that *memoryStore satisfies Store
 var _ Store = (*memoryStore)(nil)
 var _ Store = (*sqlStore)(nil)
 
-func (m *memoryStore) Get(code string) (string, error) {
+func (m *memoryStore) Get(_ context.Context, code string) (string, error) {
 	m.mu.RLock()
 	longURL, ok := m.urls[code]
 	m.mu.RUnlock()
@@ -54,7 +54,7 @@ func (m *memoryStore) Get(code string) (string, error) {
 	return longURL, nil
 }
 
-func (m *memoryStore) Save(code string, longURL string) error {
+func (m *memoryStore) Save(_ context.Context, code string, longURL string) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	_, exists := m.urls[code]
@@ -109,7 +109,7 @@ func (s *server) handleShorten(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		storedErr := s.store.Save(candidate, req.URL)
+		storedErr := s.store.Save(r.Context(), candidate, req.URL)
 
 		if storedErr == nil {
 			code = candidate
@@ -146,7 +146,7 @@ func (s *server) handleShorten(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleRedirect(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 
-	longUrl, err := s.store.Get(code)
+	longUrl, err := s.store.Get(r.Context(), code)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.NotFound(w, r)

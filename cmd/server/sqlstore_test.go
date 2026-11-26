@@ -26,12 +26,12 @@ func TestSQLStoreSaveAndGet(t *testing.T) {
 	store := newTestStore(t)
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
-	err := store.Save(code, longURL)
+	err := store.Save(t.Context(), code, longURL)
 	if err != nil {
 		t.Fatalf("save code: %v", err)
 	}
 
-	result, err := store.Get(code)
+	result, err := store.Get(t.Context(), code)
 	if err != nil {
 		t.Fatalf("get code: %v", err)
 	}
@@ -45,11 +45,11 @@ func TestSQLStoreDuplicate(t *testing.T) {
 	store := newTestStore(t)
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
-	err := store.Save(code, longURL)
+	err := store.Save(t.Context(), code, longURL)
 	if err != nil {
 		t.Fatalf("save code: %v", err)
 	}
-	err = store.Save(code, longURL)
+	err = store.Save(t.Context(), code, longURL)
 	if !errors.Is(err, ErrCodeExists) {
 		t.Errorf("second save: got %v, want %v", err, ErrCodeExists)
 	}
@@ -59,12 +59,12 @@ func TestSQLStoreGetMissing(t *testing.T) {
 	store := newTestStore(t)
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
-	err := store.Save(code, longURL)
+	err := store.Save(t.Context(), code, longURL)
 	if err != nil {
 		t.Fatalf("save code: %v", err)
 	}
 
-	_, err = store.Get("abc123")
+	_, err = store.Get(t.Context(), "abc123")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("get missing code: got %v, want %v", err, ErrNotFound)
 	}
@@ -76,7 +76,7 @@ func TestSQLStoreBreak(t *testing.T) {
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
 
-	err = store.Save(code, longURL)
+	err = store.Save(t.Context(), code, longURL)
 	if err == nil {
 		t.Errorf("save while closed: got nil, want an error")
 	}
@@ -84,7 +84,7 @@ func TestSQLStoreBreak(t *testing.T) {
 		t.Errorf("save while closed: got %v, want %v", err, ErrNotFound)
 	}
 
-	_, err = store.Get(code)
+	_, err = store.Get(t.Context(), code)
 	if err == nil {
 		t.Errorf("save while closed: got nil, want an error")
 	}
