@@ -1,4 +1,4 @@
-module github.com/irevle/shortener
+module github.com/irevle/url-shortener
 
 go 1.27.3
 
