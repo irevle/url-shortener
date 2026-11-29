@@ -20,12 +20,12 @@ type cache struct {
 	ttl    time.Duration
 }
 
-func (c *cache) Set(code string, longURL string, linkDeadline time.Time) {
+func (c *cache) Set(code string, link string, linkDeadline time.Time, now time.Time) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
 	entries := entry{
-		url: longURL, linkDeadline: linkDeadline, cacheDeadline: time.Now().Add(c.ttl),
+		url: link, linkDeadline: linkDeadline, cacheDeadline: now.Add(c.ttl),
 	}
 
 	c.urlMap[code] = entries
@@ -52,4 +52,8 @@ func (c *cache) Get(code string, now time.Time) (string, error) {
 	}
 
 	return got.url, nil
+}
+
+func newCache(ttl time.Duration) *cache {
+	return &cache{ttl: ttl, urlMap: make(map[string]entry)}
 }
