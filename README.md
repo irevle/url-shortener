@@ -3,7 +3,7 @@
 A URL shortener HTTP service written in Go, backed by SQLite.
 
 > [!NOTE]
-> 🚧 Work in progress. Shortening and redirects work. A TTL cache with link expiry is written and tested, but not connected to the server yet.
+> 🚧 Work in progress. Shortening, redirects, link expiry and in-memory caching work. Redis is next.
 
 ## Features
 
@@ -15,6 +15,8 @@ A URL shortener HTTP service written in Go, backed by SQLite.
 - Context passed through the storage layer, so cancelled requests stop their queries
 - Graceful shutdown on `Ctrl+C` / `SIGTERM`
 - Standard library HTTP routing (Go 1.22+ method and path patterns), no framework
+- Links expire 24 hours after creation (for now)
+- In-memory cache (5-minute TTL) in front of the store for redirects
 
 ## Run
 
@@ -37,7 +39,7 @@ curl -X POST localhost:8080/shorten \
 ```
 
 ```json
-{"code":"aB3xK9q"}
+{ "code": "aB3xK9q" }
 ```
 
 **Follow a short link**
@@ -46,7 +48,7 @@ curl -X POST localhost:8080/shorten \
 curl -i localhost:8080/aB3xK9q
 ```
 
-Responds with `302 Found` and a `Location` header pointing to the original URL, or `404` if the code doesn't exist.
+Responds with `302 Found` and a `Location` header pointing to the original URL, `404` if the code doesn't exist, or `410 Gone` if the link has expired.
 
 **Health check**
 
@@ -68,12 +70,21 @@ Covers the handlers, code generation, the SQLite store (duplicates, missing code
 cmd/server/
 ├── main.go       # HTTP handlers, server setup, graceful shutdown
 ├── sqlstore.go   # SQLite-backed Store
-├── cache.go      # TTL cache with per-link expiry (not wired in yet)
+├── cache.go      # in-memory TTL cache with per-link expiry
 └── *_test.go
 ```
 
 ## Roadmap
 
-- [ ] Connect the cache in front of the SQLite store
-- [ ] Link expiry exposed through the API
+- [x] In-memory URL shortener
+- [x] Input validation and error handling
+- [x] SQLite storage behind a `Store` interface
+- [x] In-memory TTL cache with link expiry
+- [ ] Redis cache
+- [ ] Per-IP rate limiting
+- [ ] Click analytics
+- [ ] Structured logging with `log/slog`
+- [ ] Dockerfile and Docker Compose
+- [ ] Document design tradeoffs
+- [ ] Let clients choose link expiry through the API
 - [ ] Configurable port and database path
