@@ -29,36 +29,41 @@ type shortenResponse struct {
 	Code string `json:"code"`
 }
 
+type memoryEntry struct {
+	url      string
+	deadline time.Time
+}
+
 type memoryStore struct {
 	mu   sync.RWMutex
-	urls map[string]string
+	urls map[string]memoryEntry
 }
 
 type Store interface {
-	Get(ctx context.Context, code string) (string, error)
-	Save(ctx context.Context, code string, longURL string) error
+	Get(ctx context.Context, code string) (string, time.Time, error)
+	Save(ctx context.Context, code string, longURL string, deadline time.Time) error
 }
 
 // new pattern?? assert at compile time that *memoryStore satisfies Store
 var _ Store = (*memoryStore)(nil)
 
-func (m *memoryStore) Get(_ context.Context, code string) (string, error) {
+func (m *memoryStore) Get(_ context.Context, code string) (string, time.Time, error) {
 	m.mu.RLock()
-	longURL, ok := m.urls[code]
+	e, ok := m.urls[code]
 	m.mu.RUnlock()
 
 	if !ok {
-		return "", ErrNotFound
+		return "", time.Time{}, ErrNotFound
 	}
-	return longURL, nil
+	return e.url, e.deadline, nil
 }
 
-func (m *memoryStore) Save(_ context.Context, code string, longURL string) error {
+func (m *memoryStore) Save(_ context.Context, code string, longURL string, deadline time.Time) error {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	_, exists := m.urls[code]
 	if !exists {
-		m.urls[code] = longURL
+		m.urls[code] = memoryEntry{url: longURL, deadline: deadline}
 		return nil
 	}
 
@@ -66,14 +71,16 @@ func (m *memoryStore) Save(_ context.Context, code string, longURL string) error
 }
 
 func NewMemoryStore() *memoryStore {
-	return &memoryStore{urls: make(map[string]string)}
+	return &memoryStore{urls: make(map[string]memoryEntry)}
 }
 
 type server struct {
 	store Store
+	cache *cache
 }
 
 const maxAttempts = 5
+const linkLifetime = 24 * time.Hour
 
 func (s *server) handleShorten(w http.ResponseWriter, r *http.Request) {
 	var req shortenRequest
@@ -108,7 +115,7 @@ func (s *server) handleShorten(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 
-		storedErr := s.store.Save(r.Context(), candidate, req.URL)
+		storedErr := s.store.Save(r.Context(), candidate, req.URL, time.Now().Add(linkLifetime))
 
 		if storedErr == nil {
 			code = candidate
@@ -145,7 +152,18 @@ func (s *server) handleShorten(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleRedirect(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 
-	longUrl, err := s.store.Get(r.Context(), code)
+	cached, err := s.cache.Get(code, time.Now())
+	if err == nil {
+		http.Redirect(w, r, cached, http.StatusFound)
+		return
+	}
+
+	if errors.Is(err, ErrLinkExpired) {
+		http.Error(w, "link expired", http.StatusGone)
+		return
+	}
+
+	longUrl, deadline, err := s.store.Get(r.Context(), code)
 	if err != nil {
 		if errors.Is(err, ErrNotFound) {
 			http.NotFound(w, r)
@@ -156,6 +174,12 @@ func (s *server) handleRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if time.Now().After(deadline) {
+		http.Error(w, "link expired", http.StatusGone)
+		return
+	}
+
+	s.cache.Set(code, longUrl, deadline, time.Now())
 	http.Redirect(w, r, longUrl, http.StatusFound)
 }
 
@@ -197,7 +221,7 @@ func run() (err error) {
 		}
 	})
 
-	s := &server{store: store}
+	s := &server{store: store, cache: newCache(5 * time.Minute)}
 
 	mux.HandleFunc("POST /shorten", s.handleShorten)
 	mux.HandleFunc("GET /{code}", s.handleRedirect)

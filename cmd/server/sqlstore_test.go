@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"sync"
 	"testing"
+	"time"
 )
 
 func newTestStore(t *testing.T) *sqlStore {
@@ -29,12 +30,13 @@ func TestSQLStoreSaveAndGet(t *testing.T) {
 	store := newTestStore(t)
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
-	err := store.Save(t.Context(), code, longURL)
+	deadline := time.Now().Add(time.Hour)
+	err := store.Save(t.Context(), code, longURL, deadline)
 	if err != nil {
 		t.Fatalf("save code: %v", err)
 	}
 
-	result, err := store.Get(t.Context(), code)
+	result, gotDeadline, err := store.Get(t.Context(), code)
 	if err != nil {
 		t.Fatalf("get code: %v", err)
 	}
@@ -42,17 +44,22 @@ func TestSQLStoreSaveAndGet(t *testing.T) {
 	if result != longURL {
 		t.Errorf("result %q, want %q", result, longURL)
 	}
+
+	if gotDeadline.Unix() != deadline.Unix() {
+		t.Errorf("deadline %v, want %v", gotDeadline, deadline)
+	}
 }
 
 func TestSQLStoreDuplicate(t *testing.T) {
 	store := newTestStore(t)
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
-	err := store.Save(t.Context(), code, longURL)
+	deadline := time.Now().Add(time.Hour)
+	err := store.Save(t.Context(), code, longURL, deadline)
 	if err != nil {
 		t.Fatalf("save code: %v", err)
 	}
-	err = store.Save(t.Context(), code, longURL)
+	err = store.Save(t.Context(), code, longURL, deadline)
 	if !errors.Is(err, ErrCodeExists) {
 		t.Errorf("second save: got %v, want %v", err, ErrCodeExists)
 	}
@@ -62,12 +69,12 @@ func TestSQLStoreGetMissing(t *testing.T) {
 	store := newTestStore(t)
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
-	err := store.Save(t.Context(), code, longURL)
+	err := store.Save(t.Context(), code, longURL, time.Now().Add(time.Hour))
 	if err != nil {
 		t.Fatalf("save code: %v", err)
 	}
 
-	_, err = store.Get(t.Context(), "abc123")
+	_, _, err = store.Get(t.Context(), "abc123")
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("get missing code: got %v, want %v", err, ErrNotFound)
 	}
@@ -82,7 +89,7 @@ func TestSQLStoreBreak(t *testing.T) {
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
 
-	err = store.Save(t.Context(), code, longURL)
+	err = store.Save(t.Context(), code, longURL, time.Now().Add(time.Hour))
 	if err == nil {
 		t.Errorf("save while closed: got nil, want an error")
 	}
@@ -90,7 +97,7 @@ func TestSQLStoreBreak(t *testing.T) {
 		t.Errorf("save while closed: got %v, must not be %v", err, ErrCodeExists)
 	}
 
-	_, err = store.Get(t.Context(), code)
+	_, _, err = store.Get(t.Context(), code)
 	if err == nil {
 		t.Errorf("get while closed: got nil, want an error")
 	}
@@ -106,7 +113,7 @@ func TestSQLStoreGetCancelled(t *testing.T) {
 	cancel()
 	code := "qWeR890"
 
-	_, err := store.Get(ctx, code)
+	_, _, err := store.Get(ctx, code)
 
 	if err == nil {
 		t.Errorf("get is cancelled: got nil, want an error")
@@ -124,7 +131,7 @@ func TestSQLStoreSaveCancelled(t *testing.T) {
 	code := "qWeR890"
 	longURL := "https://soundflare.com"
 
-	err := store.Save(ctx, code, longURL)
+	err := store.Save(ctx, code, longURL, time.Now().Add(time.Hour))
 
 	if err == nil {
 		t.Errorf("save is cancelled: got nil, want an error")
@@ -144,7 +151,7 @@ func TestSQLStoreConcurrency(t *testing.T) {
 			defer wg.Done()
 			code := fmt.Sprintf("code%d", i)
 			link := fmt.Sprintf("https://example.com/%d", i)
-			err := store.Save(t.Context(), code, link)
+			err := store.Save(t.Context(), code, link, time.Now().Add(time.Hour))
 
 			if err != nil {
 				t.Errorf("save code%d: %v", i, err)
@@ -157,7 +164,7 @@ func TestSQLStoreConcurrency(t *testing.T) {
 
 	for i := range 30 {
 		link := fmt.Sprintf("https://example.com/%d", i)
-		got, err := store.Get(t.Context(), fmt.Sprintf("code%d", i))
+		got, _, err := store.Get(t.Context(), fmt.Sprintf("code%d", i))
 
 		if err != nil {
 			t.Fatalf("get code%d: %v", i, err)

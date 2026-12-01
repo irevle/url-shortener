@@ -9,6 +9,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 )
 
 func (m *memoryStore) count() int {
@@ -69,7 +70,7 @@ func TestHandleShorten(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := NewMemoryStore()
-			s := &server{store: store}
+			s := &server{store: store, cache: newCache(5 * time.Minute)}
 
 			mux := http.NewServeMux()
 
@@ -105,7 +106,7 @@ func TestHandleShorten(t *testing.T) {
 				t.Errorf("code length is %v, want 7", len(resp.Code))
 			}
 
-			gotURL, err := s.store.Get(t.Context(), resp.Code)
+			gotURL, _, err := s.store.Get(t.Context(), resp.Code)
 			if err != nil {
 				t.Fatalf("get stored url: %v", err)
 			}
@@ -130,16 +131,18 @@ func TestRedirect(t *testing.T) {
 		path         string
 		wantStatus   int
 		wantLocation string
+		lifetime     time.Duration
 	}{
-		{"hit", "/" + code, http.StatusFound, longURL},
-		{"miss", "/asd124", http.StatusNotFound, ""},
-		{"wrong casing", "/Asd123", http.StatusNotFound, ""},
+		{"hit", "/" + code, http.StatusFound, longURL, time.Hour},
+		{"miss", "/asd124", http.StatusNotFound, "", time.Hour},
+		{"wrong casing", "/Asd123", http.StatusNotFound, "", time.Hour},
+		{"expired", "/asd123", http.StatusGone, "", -time.Hour},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := &server{store: NewMemoryStore()}
-			storeErr := s.store.Save(t.Context(), code, longURL)
+			s := &server{store: NewMemoryStore(), cache: newCache(5 * time.Minute)}
+			storeErr := s.store.Save(t.Context(), code, longURL, time.Now().Add(tt.lifetime))
 
 			if storeErr != nil {
 				t.Fatalf("failed saving item to store: %v", storeErr)
@@ -175,11 +178,11 @@ type fakeStore struct {
 
 var _ Store = (*fakeStore)(nil)
 
-func (f *fakeStore) Get(_ context.Context, code string) (string, error) {
-	return "", ErrNotFound
+func (f *fakeStore) Get(_ context.Context, code string) (string, time.Time, error) {
+	return "", time.Time{}, ErrNotFound
 }
 
-func (f *fakeStore) Save(_ context.Context, code string, longURL string) error {
+func (f *fakeStore) Save(_ context.Context, code string, longURL string, deadline time.Time) error {
 	f.calls++
 	if f.calls <= f.collisions {
 		return ErrCodeExists
@@ -206,7 +209,7 @@ func TestHandleShortenFakeStore(t *testing.T) {
 				collisions: tt.collisions,
 				result:     tt.result,
 			}
-			s := &server{store: fake}
+			s := &server{store: fake, cache: newCache(5 * time.Minute)}
 
 			mux := http.NewServeMux()
 
@@ -244,5 +247,61 @@ func TestHandleShortenFakeStore(t *testing.T) {
 				t.Errorf("code length is %v, want 7", len(resp.Code))
 			}
 		})
+	}
+}
+
+type countingStore struct {
+	*memoryStore
+	gets int
+}
+
+func (c *countingStore) Get(ctx context.Context, code string) (string, time.Time, error) {
+	c.gets++
+	return c.memoryStore.Get(ctx, code)
+}
+
+func TestRedirectUsesCache(t *testing.T) {
+	code := "asd123"
+	longURL := "https://cloudflare.com"
+	c := &countingStore{memoryStore: NewMemoryStore()}
+	storeErr := c.memoryStore.Save(t.Context(), code, longURL, time.Now().Add(time.Hour))
+
+	if storeErr != nil {
+		t.Fatalf("failed saving item to store: %v", storeErr)
+	}
+
+	s := &server{store: c, cache: newCache(5 * time.Minute)}
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /{code}", s.handleRedirect)
+
+	req := httptest.NewRequest(http.MethodGet, "/"+code, nil)
+	rec := httptest.NewRecorder()
+
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusFound {
+		t.Errorf("got status %v, want %v", rec.Code, http.StatusFound)
+	}
+
+	if loc := rec.Header().Get("Location"); loc != longURL {
+		t.Errorf("location = %q, want %q", loc, longURL)
+	}
+
+	req = httptest.NewRequest(http.MethodGet, "/"+code, nil)
+	rec = httptest.NewRecorder()
+
+	mux.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusFound {
+		t.Errorf("got status %v, want %v", rec.Code, http.StatusFound)
+	}
+
+	if loc := rec.Header().Get("Location"); loc != longURL {
+		t.Errorf("location = %q, want %q", loc, longURL)
+	}
+
+	if c.gets != 1 {
+		t.Errorf("Store Get called %d times, want 1", c.gets)
 	}
 }

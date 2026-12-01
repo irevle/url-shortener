@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"time"
 
 	sqlite "modernc.org/sqlite"
 	sqlitelib "modernc.org/sqlite/lib"
@@ -16,22 +17,24 @@ type sqlStore struct {
 
 var _ Store = (*sqlStore)(nil)
 
-func (s *sqlStore) Get(ctx context.Context, code string) (string, error) {
+func (s *sqlStore) Get(ctx context.Context, code string) (string, time.Time, error) {
 	var longURL string
-	err := s.pool.QueryRowContext(ctx, `SELECT long_url FROM urls WHERE code = ?`, code).Scan(&longURL)
+	var expires int64
+	err := s.pool.QueryRowContext(ctx, `SELECT long_url, expires_at FROM urls WHERE code = ?`, code).Scan(&longURL, &expires)
 	if errors.Is(err, sql.ErrNoRows) {
-		return "", ErrNotFound
+		return "", time.Time{}, ErrNotFound
 	}
 	if err != nil {
-		return "", fmt.Errorf("get code: %w", err)
+		return "", time.Time{}, fmt.Errorf("get code: %w", err)
 	}
-	return longURL, nil
+	return longURL, time.Unix(expires, 0), nil
 }
 
-func (s *sqlStore) Save(ctx context.Context, code string, longURL string) error {
-	_, err := s.pool.ExecContext(ctx, `INSERT INTO urls (code, long_url) VALUES (?, ?)`,
+func (s *sqlStore) Save(ctx context.Context, code string, longURL string, deadline time.Time) error {
+	_, err := s.pool.ExecContext(ctx, `INSERT INTO urls (code, long_url, expires_at) VALUES (?, ?, ?)`,
 		code,
-		longURL)
+		longURL,
+		deadline.Unix())
 	if err != nil {
 		var se *sqlite.Error
 		if errors.As(err, &se) {
@@ -63,7 +66,8 @@ func NewSQLStore(path string) (*sqlStore, error) {
 	query := `CREATE TABLE IF NOT EXISTS urls (
     code       TEXT PRIMARY KEY,
     long_url   TEXT NOT NULL,
-    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    created_at TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	expires_at INTEGER NOT NULL
 	);`
 
 	_, err = pool.Exec(query)
