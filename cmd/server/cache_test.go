@@ -25,13 +25,14 @@ func TestCacheGet(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			c := newCache(5 * time.Minute)
-
+			c := newMemoryCache(5 * time.Minute)
+			c.now = func() time.Time { return start }
 			if tt.setup {
-				c.Set(code, link, start.Add(1*time.Hour), start)
+				c.Set(t.Context(), code, link, start.Add(1*time.Hour))
 			}
 
-			got, err := c.Get(code, start.Add(tt.after))
+			c.now = func() time.Time { return start.Add(tt.after) }
+			got, err := c.Get(t.Context(), code)
 
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("get cache: got %v, want %v", err, tt.wantErr)

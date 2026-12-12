@@ -76,7 +76,7 @@ func NewMemoryStore() *memoryStore {
 
 type server struct {
 	store Store
-	cache *cache
+	cache Cache
 }
 
 const maxAttempts = 5
@@ -152,7 +152,7 @@ func (s *server) handleShorten(w http.ResponseWriter, r *http.Request) {
 func (s *server) handleRedirect(w http.ResponseWriter, r *http.Request) {
 	code := r.PathValue("code")
 
-	cached, err := s.cache.Get(code, time.Now())
+	cached, err := s.cache.Get(r.Context(), code)
 	if err == nil {
 		http.Redirect(w, r, cached, http.StatusFound)
 		return
@@ -179,7 +179,7 @@ func (s *server) handleRedirect(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	s.cache.Set(code, longUrl, deadline, time.Now())
+	s.cache.Set(r.Context(), code, longUrl, deadline)
 	http.Redirect(w, r, longUrl, http.StatusFound)
 }
 
@@ -221,7 +221,7 @@ func run() (err error) {
 		}
 	})
 
-	s := &server{store: store, cache: newCache(5 * time.Minute)}
+	s := &server{store: store, cache: newMemoryCache(5 * time.Minute)}
 
 	mux.HandleFunc("POST /shorten", s.handleShorten)
 	mux.HandleFunc("GET /{code}", s.handleRedirect)

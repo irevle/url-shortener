@@ -70,7 +70,7 @@ func TestHandleShorten(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			store := NewMemoryStore()
-			s := &server{store: store, cache: newCache(5 * time.Minute)}
+			s := &server{store: store, cache: newMemoryCache(5 * time.Minute)}
 
 			mux := http.NewServeMux()
 
@@ -141,7 +141,7 @@ func TestRedirect(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			s := &server{store: NewMemoryStore(), cache: newCache(5 * time.Minute)}
+			s := &server{store: NewMemoryStore(), cache: newMemoryCache(5 * time.Minute)}
 			storeErr := s.store.Save(t.Context(), code, longURL, time.Now().Add(tt.lifetime))
 
 			if storeErr != nil {
@@ -209,7 +209,7 @@ func TestHandleShortenFakeStore(t *testing.T) {
 				collisions: tt.collisions,
 				result:     tt.result,
 			}
-			s := &server{store: fake, cache: newCache(5 * time.Minute)}
+			s := &server{store: fake, cache: newMemoryCache(5 * time.Minute)}
 
 			mux := http.NewServeMux()
 
@@ -270,7 +270,7 @@ func TestRedirectUsesCache(t *testing.T) {
 		t.Fatalf("failed saving item to store: %v", storeErr)
 	}
 
-	s := &server{store: c, cache: newCache(5 * time.Minute)}
+	s := &server{store: c, cache: newMemoryCache(5 * time.Minute)}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /{code}", s.handleRedirect)
